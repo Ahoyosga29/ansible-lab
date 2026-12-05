@@ -1,0 +1,48 @@
+# ===================================================================
+# .gitignore — ansible-lab
+#
+# Objetivo educativo: este archivo existe para que NUNCA se publiquen
+# en GitHub claves privadas, contraseñas, ni artefactos generados
+# localmente que no aportan valor al repositorio público.
+# ===================================================================
+
+# --- Claves SSH exclusivas del laboratorio (NUNCA deben publicarse) ---
+# Generadas por scripts/02-generar-claves.sh dentro de .ssh/
+.ssh/*
+!.ssh/.gitkeep
+
+# --- Ansible Vault: contraseña del vault en texto plano ---
+.vault_pass
+.vault_pass.txt
+vault_pass.txt
+
+# --- Secretos y variables de entorno locales ---
+.env
+.env.*
+*.env
+!.env.example
+!*.env.example
+
+# --- Salidas de ejecución / evidencias con datos potencialmente sensibles ---
+# Las evidencias "limpias" que sí se publican se guardan a mano en evidence/
+*.retry
+/tmp/ansible-lab-*
+
+# --- Artefactos de Python ---
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# --- Artefactos de Ansible ---
+*.retry
+.ansible/
+
+# --- Sistema operativo ---
+.DS_Store
+Thumbs.db
+
+# --- Editor ---
+.vscode/
+.idea/
+*.swp

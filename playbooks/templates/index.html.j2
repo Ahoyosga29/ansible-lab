@@ -1,0 +1,40 @@
+<!--
+  Esta es una PLANTILLA Jinja2 (extensión .j2), no un HTML final.
+  Ansible la procesa con el módulo `template` (ver playbooks/10-nginx-bienvenida.yml):
+  sustituye cada {% raw %}{{ variable }}{% endraw %} por su valor real
+  ANTES de copiar el archivo al servidor. El resultado final SÍ es HTML
+  normal.
+  (Nota real encontrada al construir este archivo: escribir llaves dobles
+  sin envolverlas en {% raw %} aquí mismo, dentro de un comentario, hace
+  que Jinja2 intente EVALUARLAS también, porque Jinja2 no distingue
+  "código" de "texto que describe código" — solo ve llaves dobles. Por eso
+  el ejemplo de la línea anterior está envuelto en {% raw %}...{% endraw %}.)
+
+  {{ ansible_hostname }} y {{ ansible_distribution }} son "facts": datos
+  que Ansible recolecta automáticamente de cada servidor al conectarse
+  (ver glosario: Facts). Por eso cada servidor recibe una página con SU
+  PROPIO nombre, aunque los tres usan exactamente la misma plantilla.
+-->
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <title>Bienvenida — {{ ansible_hostname }}</title>
+  <style>
+    body { font-family: sans-serif; background: #0f172a; color: #e2e8f0;
+           display: flex; align-items: center; justify-content: center;
+           height: 100vh; margin: 0; }
+    .tarjeta { background: #1e293b; padding: 2rem 3rem; border-radius: 12px;
+               text-align: center; }
+    h1 { color: #38bdf8; }
+    code { background: #0f172a; padding: 2px 6px; border-radius: 4px; }
+  </style>
+</head>
+<body>
+  <div class="tarjeta">
+    <h1>¡Hola desde {{ ansible_hostname }}!</h1>
+    <p>Esta página fue desplegada por Ansible usando una plantilla Jinja2.</p>
+    <p>Sistema: <code>{{ ansible_distribution }} {{ ansible_distribution_version }}</code></p>
+  </div>
+</body>
+</html>

@@ -1,0 +1,53 @@
+# =============================================================================
+# 07-primer-playbook.yml — primer playbook del tutorial
+# -----------------------------------------------------------------------------
+# Qué es un "playbook": un archivo YAML que describe, de forma declarativa,
+# el estado deseado de uno o más hosts, organizado en "plays" y "tasks".
+#
+# Vocabulario de este archivo:
+#   - Play: el bloque que empieza en "- name: ..." y agrupa "hosts" +
+#     "tasks". Este playbook tiene UN solo play.
+#   - Task (tarea): cada elemento dentro de "tasks". Cada tarea invoca UN
+#     módulo (aquí: ansible.builtin.copy y ansible.builtin.command).
+#   - hosts: el patrón de inventario sobre el que corre el play (aquí,
+#     el grupo "lab" completo, definido en inventory/hosts.yml).
+#   - become: true activa la escalada de privilegios (equivalente a
+#     ejecutar `sudo` antes del comando), necesaria porque vamos a
+#     escribir en /opt, un directorio fuera del home del usuario.
+# =============================================================================
+---
+- name: Desplegar un archivo de bienvenida en cada nodo
+  hosts: lab
+  become: true
+  gather_facts: true   # Necesitamos "ansible_hostname" y la fecha del sistema.
+
+  tasks:
+    - name: Crear el directorio de destino
+      ansible.builtin.file:
+        path: /opt/ansible-lab
+        state: directory
+        mode: "0755"
+
+    - name: Copiar un archivo de bienvenida con contenido generado por Jinja2
+      ansible.builtin.copy:
+        dest: /opt/ansible-lab/bienvenida.txt
+        mode: "0644"
+        content: |
+          ¡Hola desde Ansible!
+          Este archivo fue creado por el playbook 07-primer-playbook.yml
+          Nodo administrado: {{ ansible_hostname }}
+          Distribución: {{ ansible_distribution }} {{ ansible_distribution_version }}
+      # {{ ansible_hostname }} es una variable Jinja2: Ansible la
+      # sustituye por el valor real de ese "fact" en CADA nodo, así
+      # que el contenido final es distinto en web01, app01 y db01
+      # aunque la tarea sea idéntica para los tres.
+
+    - name: Mostrar el contenido del archivo creado (verificación)
+      ansible.builtin.command:
+        cat /opt/ansible-lab/bienvenida.txt
+      register: resultado_lectura
+      changed_when: false   # Leer un archivo nunca debería contar como "changed".
+
+    - name: Imprimir el contenido leído en la salida de Ansible
+      ansible.builtin.debug:
+        var: resultado_lectura.stdout_lines

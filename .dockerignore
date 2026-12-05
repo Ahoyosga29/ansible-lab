@@ -1,0 +1,23 @@
+# Evita enviar archivos innecesarios o sensibles al "contexto de build" de
+# Docker (todo lo que no esté aquí excluido se empaqueta y se envía al
+# daemon de Docker al construir una imagen; mantenerlo pequeño es más
+# rápido y más seguro).
+.git
+.github
+docs
+instructor
+evidence
+tests
+*.md
+
+# Excluir secretos que no deben viajar en el contexto de construcción.
+.env
+.env.*
+*.env
+.vault_pass*
+vault_pass.txt
+
+# No enviar archivos locales de SSH al contexto de build. Solo se incluye
+# la clave pública que la imagen necesita para authorized_keys.
+.ssh/*
+!.ssh/ansible_lab_ed25519.pub

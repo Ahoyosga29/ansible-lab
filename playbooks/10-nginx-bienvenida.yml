@@ -1,0 +1,76 @@
+# =============================================================================
+# 10-nginx-bienvenida.yml
+# -----------------------------------------------------------------------------
+# PASOS 10 a 14 del tutorial (ver TUTORIAL.md): instala Nginx (un servidor
+# web: un programa que escucha peticiones HTTP y responde con contenido,
+# normalmente HTML), despliega una página de bienvenida personalizada por
+# servidor, arranca el servicio y permite comprobar idempotencia.
+#
+# Por qué NO usamos el módulo `ansible.builtin.service`:
+#   Ese módulo asume que existe un sistema de inicio como systemd o
+#   sysvinit administrando el proceso. Nuestros contenedores NO tienen
+# systemd (el PID 1 del contenedor es nuestro propio
+#   entrypoint de sshd, no systemd). En un servidor real o una máquina
+#   virtual completa, `ansible.builtin.service` sí sería lo correcto.
+#   Aquí usamos un patrón manual (comprobar con `pgrep` si el proceso ya
+#   corre, y arrancarlo solo si no) que logra el mismo resultado —
+#   idempotencia— sin necesitar systemd.
+# =============================================================================
+---
+- name: Instalar y desplegar Nginx (sin systemd)
+  hosts: webservers:appservers
+  become: true   # "become": ejecutar las tareas siguientes como root
+                  # (equivalente a `sudo`), necesario para instalar paquetes
+                  # y escribir en /var/www/html. Ver docs/seguridad.md.
+
+  tasks:
+
+    - name: Instalar el paquete nginx
+      ansible.builtin.apt:
+        name: nginx
+        state: present
+        update_cache: true       # Refresca la lista de paquetes de apt.
+        cache_valid_time: 3600   # No la refresca de nuevo si ya se hizo
+                                  # hace menos de 1 hora (evita descargas
+                                  # innecesarias en ejecuciones repetidas).
+
+    - name: Desplegar la página de bienvenida personalizada
+      ansible.builtin.template:
+        # `template` es como `copy`, pero primero procesa el archivo como
+        # plantilla Jinja2: sustituye {{ variables }} por su valor real.
+        src: templates/index.html.j2
+        dest: /var/www/html/index.html
+        mode: "0644"
+
+    - name: Comprobar si nginx ya está corriendo
+      ansible.builtin.command: pgrep -x nginx
+      register: nginx_proceso
+      changed_when: false   # Esta tarea solo CONSULTA, nunca "cambia" nada.
+      failed_when: false    # pgrep devuelve código 1 (que Ansible
+                             # interpretaría como error) cuando NO encuentra
+                             # el proceso — y eso es una respuesta válida
+                             # para nosotros, no un fallo.
+
+    - name: Iniciar nginx (solo si todavía no está corriendo)
+      ansible.builtin.command: nginx
+      when: nginx_proceso.rc != 0
+      # `nginx_proceso.rc` es el código de salida de la tarea anterior:
+      # 0 = ya estaba corriendo (no hacemos nada: IDEMPOTENCIA).
+      # distinto de 0 = no estaba corriendo, lo arrancamos ahora.
+      # El propio binario `nginx` se separa del proceso padre (pasa a
+      # segundo plano) por diseño, así que no necesitamos "&" ni nohup.
+
+    - name: Verificar que el servidor responde (HTTP 200) desde dentro del nodo
+      ansible.builtin.uri:
+        url: "http://localhost:80/"
+        return_content: false
+      register: respuesta_http
+      retries: 3
+      delay: 2
+      until: respuesta_http.status == 200
+
+    - name: Mostrar el resultado de la verificación
+      ansible.builtin.debug:
+        msg: >-
+          {{ ansible_hostname }} respondió con estado HTTP
+          {{ respuesta_http.status }} ({{ respuesta_http.msg }}).

@@ -1,0 +1,94 @@
+# =============================================================================
+# compose.yaml
+# -----------------------------------------------------------------------------
+# Propósito educativo:
+#   Define, en un solo archivo declarativo, los tres nodos administrados
+#   (managed nodes) del laboratorio y la red que los conecta. "Declarativo"
+#   significa que describimos el ESTADO DESEADO (tres contenedores con estas
+#   características) y Docker Compose calcula cómo llegar a él — el mismo
+#   principio que usa Ansible con sus playbooks (ver TUTORIAL.md).
+#
+# Decisión de arquitectura de red (documentada también en
+#   docs/fundamentos.md):
+#
+#   Alternativa A — IP privada directa del contenedor en la red bridge:
+#     Ansible se conecta a la IP interna que Docker asigna al contenedor
+#     (p. ej. 172.X.X.X:22). Funciona de forma nativa en Linux con Docker
+#     Engine, porque el anfitrión Linux puede rutear directamente hacia
+#     las redes bridge de Docker.
+#     Limitación: en Docker Desktop (macOS/Windows/WSL2) el "anfitrión" de
+#     Ansible normalmente NO puede alcanzar esa IP interna directamente,
+#     porque Docker Desktop corre dentro de una VM oculta.
+#
+#   Alternativa B (ELEGIDA como arquitectura principal) — publicar el
+#     puerto 22 de cada contenedor en 127.0.0.1 con un puerto distinto por
+#     nodo (2201, 2202, 2203):
+#     Ansible se conecta siempre a 127.0.0.1:220X. Esto funciona igual en
+#     Linux, en Docker Desktop y en WSL2, porque 127.0.0.1 siempre es
+#     alcanzable desde el proceso que lanzó Docker. Es la opción más
+#     PORTABLE y la que mejor enseña publicación de puertos (NAT de
+#     Docker), un concepto que luego se repite en producción real.
+#
+#   Los puertos 2201-2203 son arbitrarios y configurables (ver variables
+#   de entorno más abajo); no colisionan con el 22 real del anfitrión.
+# =============================================================================
+
+name: ansible-lab
+
+services:
+
+  web01:
+    # Nombre de contenedor explícito y predecible, en vez de dejar que
+    # Compose genere uno con sufijo aleatorio.
+    container_name: ansible-lab-web01
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.lab-node
+    hostname: web01
+    networks:
+      - lab_net
+    ports:
+      # "127.0.0.1:2201->22": publica el puerto 22 DEL CONTENEDOR en el
+      # puerto 2201 DEL ANFITRIÓN, pero solo en la interfaz de loopback
+      # (127.0.0.1). Así, nadie fuera de esta máquina puede alcanzarlo.
+      - "127.0.0.1:${ANSIBLE_LAB_WEB01_SSH_PORT:-2201}:22"
+      # Puerto HTTP para el ejercicio de Nginx (PASO 10-13 del tutorial).
+      # 8091 se eligió verificando antes con `ss -tlnp` que ningún otro
+      # proyecto de este anfitrión lo estuviera usando (8080 y 8081 ya
+      # pertenecen a otros contenedores no relacionados con este curso).
+      - "127.0.0.1:${ANSIBLE_LAB_WEB01_HTTP_PORT:-8091}:80"
+    restart: unless-stopped
+
+  app01:
+    container_name: ansible-lab-app01
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.lab-node
+    hostname: app01
+    networks:
+      - lab_net
+    ports:
+      - "127.0.0.1:${ANSIBLE_LAB_APP01_SSH_PORT:-2202}:22"
+      - "127.0.0.1:${ANSIBLE_LAB_APP01_HTTP_PORT:-8092}:80"
+    restart: unless-stopped
+
+  db01:
+    container_name: ansible-lab-db01
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.lab-node
+    hostname: db01
+    networks:
+      - lab_net
+    ports:
+      - "127.0.0.1:${ANSIBLE_LAB_DB01_SSH_PORT:-2203}:22"
+    restart: unless-stopped
+
+networks:
+  lab_net:
+    name: ansible-lab-net
+    # No fijamos una subred manualmente: dejamos que Docker asigne una
+    # subred libre automáticamente, para no colisionar con redes de otros
+    # proyectos que ya existan en el anfitrión (buena práctica verificada
+    # antes de levantar el laboratorio.
+    driver: bridge

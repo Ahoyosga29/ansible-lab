@@ -1,0 +1,19 @@
+# =============================================================================
+# 00-ping.yml
+# -----------------------------------------------------------------------------
+# El playbook más simple posible: usa el módulo ping sobre el grupo "lab"
+# definido en inventory/hosts.yml. Sirve para confirmar que un playbook
+# (no solo un comando Ad Hoc) puede llegar a los tres nodos.
+#
+# Qué es un "play": un bloque que asocia un conjunto de hosts con una
+# lista de tareas (tasks) a ejecutar sobre ellos. Un playbook puede tener
+# uno o varios plays; este tiene solo uno.
+# =============================================================================
+---
+- name: Verificar conectividad con todos los nodos del laboratorio
+  hosts: lab
+  gather_facts: false   # No necesitamos recolectar "facts" solo para un ping.
+
+  tasks:
+    - name: Hacer ping a cada nodo
+      ansible.builtin.ping:

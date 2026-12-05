@@ -1,0 +1,71 @@
+# =============================================================================
+# 08-idempotencia.yml
+# -----------------------------------------------------------------------------
+# Qué es la idempotencia: una operación es idempotente si aplicarla una vez
+# o aplicarla varias veces produce EXACTAMENTE el mismo resultado final.
+# Es la diferencia entre un enfoque DECLARATIVO ("quiero que exista este
+# archivo con este contenido") y uno IMPERATIVO ("ejecuta este comando",
+# que puede tener efectos distintos cada vez que corre).
+#
+# Este playbook usa tres módulos DECLARATIVOS (ansible.builtin.file,
+# ansible.builtin.copy, ansible.builtin.apt). Cada uno primero REVISA el
+# estado actual del nodo remoto y solo actúa si hace falta un cambio.
+#
+# Ejemplo complementario al PASO 14 de TUTORIAL.md, que demuestra la
+# idempotencia con el playbook de Nginx.
+#   1. Primera ejecución -> se espera "changed" en las tareas que actúan.
+#   2. Segunda ejecución, sin cambios externos -> se espera "changed" = 0.
+# Si algo cambia otra vez, inspecciona el estado: puede haberse desviado
+# del deseado; no significa automáticamente que la tarea no sea idempotente.
+# =============================================================================
+---
+- name: Demostrar idempotencia con tareas declarativas
+  hosts: lab
+  become: true   # Necesario para instalar paquetes con apt.
+  gather_facts: true
+
+  vars:
+    directorio_app: /opt/ansible-lab
+    archivo_version: /opt/ansible-lab/version.txt
+
+  tasks:
+    - name: Asegurar que exista el directorio de la aplicación
+      ansible.builtin.file:
+        path: "{{ directorio_app }}"
+        state: directory
+        mode: "0755"
+      # state: directory es declarativo: "quiero que ESTE directorio
+      # EXISTA con este modo". Si ya existe y ya tiene ese modo, Ansible
+      # no hace nada y reporta "ok", no "changed".
+
+    - name: Escribir un archivo de versión con contenido fijo
+      ansible.builtin.copy:
+        dest: "{{ archivo_version }}"
+        content: |
+          ansible-lab
+          Nodo: {{ inventory_hostname }}
+          Distribución: {{ ansible_distribution }} {{ ansible_distribution_version }}
+        mode: "0644"
+      # copy con "content" (en vez de "src") compara el contenido que
+      # YA existe en el destino contra el contenido deseado. Si son
+      # idénticos, no vuelve a escribir el archivo.
+
+    - name: Asegurar que el paquete 'tree' esté instalado
+      ansible.builtin.apt:
+        name: tree
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+      # state: present es declarativo: "quiero que este paquete esté
+      # instalado", sin importar si ya lo estaba o no.
+      #
+      # ERROR REAL ENCONTRADO: con update_cache: false la primera
+      # ejecución falló con "E: Unable to locate package python3-apt".
+      # Causa raíz: el Dockerfile del laboratorio limpia la caché de
+      # apt al final del build (rm -rf /var/lib/apt/lists/*, una buena
+      # práctica para reducir el tamaño de la imagen). El módulo apt
+      # de Ansible necesita la librería python3-apt para funcionar, y
+      # sin caché de apt no pudo localizarla ni instalarla. La
+      # corrección es refrescar la caché (update_cache: true) ANTES de
+      # que el módulo intente resolver el paquete. Ver
+      # TUTORIAL.md explica por qué se actualiza esta caché.

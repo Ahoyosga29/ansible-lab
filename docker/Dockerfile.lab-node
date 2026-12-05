@@ -1,0 +1,108 @@
+# =============================================================================
+# Dockerfile.lab-node
+# -----------------------------------------------------------------------------
+# Propósito educativo:
+#   Define la "imagen" (plantilla de solo lectura) que usan los tres nodos
+#   del laboratorio: ansible-lab-web01, ansible-lab-app01 y ansible-lab-db01.
+#
+#   Qué es una imagen Docker: un conjunto de capas de sistema de archivos
+#   empaquetadas, más metadatos (usuario por defecto, puertos, comando de
+#   arranque). Un CONTENEDOR es un proceso en ejecución creado a partir de
+#   una imagen. La misma imagen puede dar vida a muchos contenedores
+#   independientes entre sí.
+#
+#   Por qué estos tres nodos necesitan Python y SSH:
+#     - SSH: es el protocolo que Ansible usa por defecto para conectarse
+#       a un "managed node" (nodo administrado) desde el "control node"
+#       (nodo de control, el anfitrión donde corre Ansible). Ver PASO 06.
+#     - Python: la mayoría de módulos de Ansible (ansible.builtin.*) son
+#       scripts Python que Ansible copia al nodo remoto y ejecuta ahí.
+#       Sin Python, solo funcionan unos pocos módulos especiales como
+#       `ansible.builtin.raw`, explicado en docs/fundamentos.md.
+#
+# Importante — diferencia con máquinas virtuales:
+#   Este contenedor NO tiene su propio kernel. Comparte el kernel Linux
+#   del anfitrión Docker. "systemd" como gestor de servicios normalmente
+#   no corre dentro de un contenedor estándar; por eso arrancamos sshd
+#   directamente como proceso principal en vez de depender de systemctl.
+# =============================================================================
+
+FROM ubuntu:24.04
+
+# Evita prompts interactivos de apt durante la construcción de la imagen
+# (DEBIAN_FRONTEND es una variable de entorno que lee el instalador de
+# paquetes .deb para decidir si puede preguntar algo por terminal).
+ENV DEBIAN_FRONTEND=noninteractive
+
+# --- Paso 1: instalar dependencias --------------------------------------
+# openssh-server : el servidor SSH (sshd) que Ansible usará para conectarse.
+# python3        : intérprete que ejecuta los módulos de Ansible.
+# sudo           : permite al usuario sin privilegios escalar a root
+#                  mediante `become` (ver PASO 10).
+# iproute2       : provee el comando `ip`, útil en los laboratorios de red.
+# procps         : provee `ps`, usado para inspeccionar procesos (PASO 05).
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends \
+        openssh-server \
+        python3 \
+        sudo \
+        iproute2 \
+        procps \
+        iputils-ping \
+    && rm -rf /var/lib/apt/lists/*
+
+# --- Paso 2: preparar el directorio de ejecución de sshd ----------------
+# sshd espera que exista /run/sshd antes de arrancar (para sus sockets
+# de control). En una instalación normal via systemd esto se crea solo;
+# en un contenedor minimalista hay que crearlo a mano.
+RUN mkdir -p /run/sshd
+
+# --- Paso 3: crear el usuario dedicado del laboratorio ------------------
+# NUNCA usamos "root" como usuario de conexión de Ansible por buenas
+# prácticas de seguridad (principio de mínimo privilegio, ver docs/seguridad.md).
+# -m   crea el directorio home.
+# -s   define bash como shell de login.
+RUN useradd -m -s /bin/bash ansible && \
+    usermod -aG sudo ansible && \
+    # Permite a "ansible" ejecutar sudo SIN pedir contraseña, pero
+    # ÚNICAMENTE dentro de este contenedor de laboratorio aislado.
+    # En un entorno real esto se restringe a comandos específicos.
+    echo "ansible ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/ansible-lab && \
+    chmod 440 /etc/sudoers.d/ansible-lab
+
+# --- Paso 4: preparar el directorio .ssh del usuario dedicado -----------
+RUN mkdir -p /home/ansible/.ssh && \
+    chmod 700 /home/ansible/.ssh && \
+    chown -R ansible:ansible /home/ansible/.ssh
+
+# --- Paso 5: instalar la clave pública del laboratorio como autorizada --
+# Copiamos la clave pública generada por scripts/02-generar-claves.sh.
+# Esto es "autenticación mediante clave pública": el servidor SSH confía
+# en cualquiera que demuestre poseer la clave PRIVADA correspondiente a
+# esta clave PÚBLICA, sin que la privada viaje nunca por la red.
+# Nota sobre el contexto de build: compose.yaml define el contexto de
+# construcción como la RAÍZ del proyecto (no esta carpeta docker/), para
+# poder copiar la clave pública generada en .ssh/. Por eso las rutas de
+# COPY empiezan en .ssh/ y docker/, relativas a esa raíz.
+COPY --chown=ansible:ansible .ssh/ansible_lab_ed25519.pub /home/ansible/.ssh/authorized_keys
+RUN chmod 600 /home/ansible/.ssh/authorized_keys
+
+# --- Paso 6: configuración de sshd propia del laboratorio ---------------
+COPY docker/sshd_lab.conf /etc/ssh/sshd_config.d/sshd_lab.conf
+
+# --- Paso 7: entrypoint que regenera las claves de host por contenedor --
+# Ver docker/entrypoint-lab-node.sh para el detalle de POR QUÉ es
+# necesario: openssh-server genera claves de host durante `apt-get
+# install` (en tiempo de BUILD), así que sin este paso los tres nodos
+# compartirían la misma identidad criptográfica SSH. Este fue un error
+# real detectado al verificar las huellas de host la primera vez.
+COPY docker/entrypoint-lab-node.sh /usr/local/bin/entrypoint-lab-node.sh
+RUN chmod +x /usr/local/bin/entrypoint-lab-node.sh
+
+EXPOSE 22
+
+# El entrypoint regenera las claves de host y luego arranca sshd en
+# primer plano (-D): si sshd termina, el contenedor termina. Esto es
+# intencional: así `docker ps` refleja fielmente si el servicio SSH
+# sigue vivo.
+ENTRYPOINT ["/usr/local/bin/entrypoint-lab-node.sh"]
